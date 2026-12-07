@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>Yuxin Decode · Inference trace explorer</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: auto;
+      max-width: 1120px;
+      padding: 0 5% 60px;
+      background: #10161e;
+      color: #eef3f9;
+      font:
+        16px/1.55 system-ui,
+        sans-serif;
+    }
+    header,
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header {
+      padding: 24px 0;
+      border-bottom: 1px solid #35404c;
+    }
+    a,
+    .mint {
+      color: #63e3bb;
+    }
+    a {
+      text-underline-offset: 4px;
+    }
+    h1 {
+      font-size: clamp(34px, 6vw, 64px);
+      line-height: 1.05;
+      letter-spacing: -0.055em;
+      margin: 14px 0;
+    }
+    h2 {
+      font-size: 20px;
+      margin: 0 0 14px;
+    }
+    small,
+    summary,
+    label,
+    p {
+      color: #b3c3d2;
+    }
+    small {
+      letter-spacing: 0.07em;
+    }
+    section {
+      border: 1px solid #35404c;
+      background: #18212c;
+      border-radius: 14px;
+      padding: 22px;
+      margin: 18px 0;
+    }
+    button,
+    select,
+    .file {
+      font: inherit;
+      background: #202e3b;
+      color: white;
+      border: 1px solid #536374;
+      border-radius: 7px;
+      padding: 8px 12px;
+      cursor: pointer;
+    }
+    button[aria-pressed="true"] {
+      color: #10161e;
+      background: #63e3bb;
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: #63e3bb;
+    }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font: 15px/1.8 monospace;
+    }
+    #bars > div {
+      display: grid;
+      grid-template-columns: 75px 1fr 105px;
+      align-items: center;
+      gap: 12px;
+      margin: 14px 0;
+      font: 14px monospace;
+    }
+    i {
+      display: block;
+      height: 18px;
+      border-radius: 3px;
+      background: #8298b1;
+    }
+    #bars > div:last-child i {
+      background: #63e3bb;
+    }
+    .chip {
+      display: inline-block;
+      padding: 5px 9px;
+      margin: 3px;
+      border-radius: 4px;
+      background: #283c51;
+      color: #bcdeff;
+      white-space: pre-wrap;
+      font: 15px monospace;
+    }
+    .ok {
+      background: #17473e;
+      color: #83f4cf;
+    }
+    .bad {
+      background: #492e36;
+      color: #ffa69e;
+      text-decoration: line-through;
+    }
+    #strip {
+      display: flex;
+      gap: 2px;
+      height: 66px;
+      align-items: end;
+      margin: 16px 0;
+    }
+    #strip button {
+      flex: 1;
+      min-width: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 2px;
+      background: linear-gradient(to top, #63e3bb var(--ok), #f18d80 var(--ok));
+      height: var(--h);
+    }
+    #strip button.current {
+      outline: 2px solid white;
+      outline-offset: 1px;
+    }
+    summary {
+      cursor: pointer;
+    }
+    strong {
+      font-variant-numeric: tabular-nums;
+    }
+    #error {
+      color: #ffa69e;
+    }
+    input[type="file"] {
+      max-width: 100%;
+    }
+    @media (max-width: 500px) {
+      section {
+        padding: 14px;
+      }
+      #bars > div {
+        grid-template-columns: 59px 1fr 93px;
+        gap: 6px;
+      }
+    }
+  </style>
+  <header>
+    <b><span class="mint">▰ ▰ ▰</span> &nbsp; YUXIN DECODE</b
+    ><a href="https://github.com/qwsvd/yuxin-decode">Source ↗</a>
+  </header>
+  <p style="margin-top: 44px">
+    <small class="mint">INFERENCE LAB &nbsp; / &nbsp; 郭禹鑫</small>
+  </p>
+  <h1>Inside speculative decoding</h1>
+  <p>
+    Replay a measured run. Follow each prediction from draft to commit. &nbsp;
+    逐轮查看候选、验证与缓存回退。
+  </p>
+  <div class="row">
+    <label
+      >Workload &nbsp;
+      <select id="cases"></select></label
+    ><label
+      >Open local benchmark JSON <input type="file" id="file" accept=".json"
+    /></label>
+  </div>
+  <p id="error" role="alert"></p>
+  <main hidden id="main">
+    <section>
+      <small id="meta"></small>
+      <h2>Generation latency · 生成耗时</h2>
+      <div id="bars"></div>
+      <p id="summary"></p>
+      <details>
+        <summary>Prompt and shared output · 原文与输出</summary>
+        <pre id="prompt"></pre>
+        <pre id="output"></pre>
+      </details>
+    </section>
+    <section>
+      <div class="row">
+        <h2>Verification trace · 验证轨迹</h2>
+        <div id="modes"></div>
+      </div>
+      <p>
+        Each bar is one forward pass after prefill. Green counts committed
+        tokens, coral counts discarded cache positions.
+      </p>
+      <div id="strip"></div>
+      <input
+        aria-label="Verification round"
+        type="range"
+        id="step"
+        min="0"
+        value="0"
+      />
+      <div class="row">
+        <strong id="round"></strong><button id="next">Next rejection →</button>
+      </div>
+      <p>Draft · 候选</p>
+      <div id="draft"></div>
+      <p>Committed · 写入输出</p>
+      <div id="emit"></div>
+      <p id="cache"></p>
+      <small
+        >Token labels are decoded individually. Split Unicode characters may
+        appear as �. Hover for token IDs.</small
+      >
+    </section>
+    <p>
+      Times include prefill and decoding. Model loading and tokenization are
+      excluded. Traces come from the run nearest the median. Local files stay in
+      this browser.
+    </p>
+    <a href="results.json">Raw traces</a> ·
+    <a href="edits.json">Chinese edit evaluation</a>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id),
+      put = (id, t) => ($(id).textContent = t);
+    let data,
+      c,
+      mode = "yuxin",
+      events;
+    function el(tag, t, parent) {
+      let x = document.createElement(tag);
+      x.textContent = t;
+      parent.append(x);
+      return x;
+    }
+    function load(d) {
+      if (!d.cases?.[0]?.runs?.greedy)
+        throw Error("Select a draftscope.bench report");
+      data = d;
+      put("cases", "");
+      d.cases.forEach((x) => el("option", x.name, $("cases")));
+      $("main").hidden = false;
+      put("error", "");
+      show();
+    }
+    function show() {
+      c = data.cases[$("cases").selectedIndex];
+      put(
+        "meta",
+        [
+          data.model,
+          data.device,
+          data.threads + " threads",
+          data.repeats + " runs / mode",
+        ].join("   ·   "),
+      );
+      put("prompt", c.prompt);
+      put("output", c.output);
+      put("bars", "");
+      put("modes", "");
+      let max = Math.max(...Object.values(c.runs).map((x) => x.median_ms));
+      for (let [k, r] of Object.entries(c.runs)) {
+        let row = el("div", "", $("bars"));
+        el("span", k, row);
+        el("i", "", row).style.width = (100 * r.median_ms) / max + "%";
+        el("span", Math.round(r.median_ms) + " ms", row);
+        let b = el("button", k, $("modes"));
+        b.setAttribute("aria-pressed", k === mode);
+        b.onclick = () => {
+          mode = k;
+          show();
+        };
+      }
+      events = c.runs[mode].events;
+      let total = events.reduce((s, e) => s + e.draft.length, 0),
+        ok = events.reduce((s, e) => s + e.accepted, 0);
+      put(
+        "summary",
+        mode +
+          "  ·  " +
+          (c.runs.greedy.median_ms / c.runs[mode].median_ms).toFixed(2) +
+          "× vs greedy  ·  " +
+          c.ids.length +
+          " output tokens  ·  " +
+          ok +
+          "/" +
+          total +
+          " draft tokens accepted",
+      );
+      put("strip", "");
+      let peak = Math.max(1, ...events.map((e) => 1 + e.draft.length));
+      events.forEach((e, i) => {
+        let b = el("button", "", $("strip"));
+        b.title = "Round " + (i + 1);
+        b.setAttribute("aria-label", b.title);
+        b.style.setProperty("--h", (100 * (1 + e.draft.length)) / peak + "%");
+        b.style.setProperty(
+          "--ok",
+          (100 * e.emit.length) / (1 + e.draft.length) + "%",
+        );
+        b.onclick = () => step(i);
+      });
+      $("step").max = Math.max(0, events.length - 1);
+      step(0);
+    }
+    function step(i) {
+      $("step").value = i;
+      let e = events[i];
+      for (let id of ["round", "draft", "emit", "cache"]) put(id, "");
+      $("next").disabled = !events.some((x) => x.accepted < x.draft.length);
+      if (!e) {
+        put("round", "Generation ended at prefill");
+        return;
+      }
+      Array.from($("strip").children).forEach((b, j) =>
+        b.classList.toggle("current", j === i),
+      );
+      put(
+        "round",
+        "Round " +
+          (i + 1) +
+          " / " +
+          events.length +
+          "   ·   " +
+          e.ms.toFixed(2) +
+          " ms",
+      );
+      for (let key of ["draft", "emit"]) {
+        if (!e[key].length) put(key, "∅");
+        e[key].forEach((id, j) => {
+          let x = el("span", c.pieces[id], $(key));
+          x.title = "Token " + id;
+          x.className =
+            "chip " + (j < e.accepted ? "ok" : key === "draft" ? "bad" : "");
+        });
+      }
+      put(
+        "cache",
+        "KV cursor   " +
+          e.before +
+          " → " +
+          (e.before + 1 + e.draft.length) +
+          " → " +
+          e.after +
+          "   ·   " +
+          (1 + e.draft.length - e.emit.length) +
+          " positions discarded. The last output token remains pending.",
+      );
+    }
+    $("cases").onchange = show;
+    $("step").oninput = (e) => step(+e.target.value);
+    $("next").onclick = () => {
+      for (let j = 1; j <= events.length; j++) {
+        let i = (+$("step").value + j) % events.length;
+        if (events[i].accepted < events[i].draft.length) return step(i);
+      }
+    };
+    $("file").onchange = async (e) => {
+      try {
+        load(JSON.parse(await e.target.files[0].text()));
+      } catch (err) {
+        put("error", err.message);
+      }
+    };
+    fetch("results.json")
+      .then((r) => r.json())
+      .then(load)
+      .catch(() =>
+        put(
+          "error",
+          "Open results.json above, or serve this directory over HTTP.",
+        ),
+      );
+  </script>
+</html>
